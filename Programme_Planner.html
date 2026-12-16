@@ -1,0 +1,967 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Programme Planner</title>
+<style>
+:root { --ink:#1f2937; --muted:#6b7280; --line:#e5e7eb; --accent:#1f3864; --accent2:#2f5597; --warn:#b45309; }
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin:0; font:14px/1.4 "Segoe UI", Arial, sans-serif; color:var(--ink); background:#f3f4f6; display:flex; flex-direction:column; }
+header { display:flex; align-items:center; gap:18px; padding:8px 16px; background:var(--accent); color:#fff; flex-wrap:wrap; }
+header h1 { font-size:17px; margin:0; font-weight:600; letter-spacing:.2px; }
+.tabs { display:flex; gap:4px; }
+.tabs button { background:transparent; color:#cbd5e1; border:0; padding:8px 16px; font-size:14px; cursor:pointer; border-radius:6px 6px 0 0; }
+.tabs button.on { background:#f3f4f6; color:var(--accent); font-weight:600; }
+.hdr-right { margin-left:auto; display:flex; align-items:center; gap:8px; font-size:13px; }
+.hdr-right input[type=number] { width:56px; padding:3px 5px; border-radius:4px; border:1px solid #94a3b8; }
+button.btn { background:#fff; border:1px solid #cbd5e1; border-radius:5px; padding:5px 11px; cursor:pointer; font-size:13px; color:var(--ink); }
+button.btn:hover { background:#eef2ff; border-color:var(--accent2); }
+button.btn.primary { background:var(--accent2); color:#fff; border-color:var(--accent2); }
+button.btn.primary:hover { background:var(--accent); }
+header button.btn { background:rgba(255,255,255,.12); color:#fff; border-color:rgba(255,255,255,.35); }
+header button.btn:hover { background:rgba(255,255,255,.25); }
+section { display:none; flex:1; min-height:0; flex-direction:column; }
+section.on { display:flex; }
+.toolbar { display:flex; gap:12px; align-items:center; padding:8px 16px; background:#fff; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+.toolbar input[type=search], .toolbar select { padding:5px 8px; border:1px solid #cbd5e1; border-radius:5px; font-size:13px; }
+.toolbar input[type=search] { width:220px; }
+.toolbar label { display:flex; align-items:center; gap:5px; cursor:pointer; user-select:none; }
+.spacer { flex:1; }
+.pill { color:var(--muted); font-size:13px; }
+.warnpill { color:var(--warn); font-weight:600; font-size:13px; }
+
+/* ---------- table ---------- */
+.tablewrap { flex:1; overflow:auto; background:#fff; }
+table { border-collapse:collapse; width:100%; }
+th, td { padding:6px 10px; border-bottom:1px solid var(--line); text-align:left; white-space:nowrap; }
+td.name { white-space:normal; min-width:260px; }
+th { position:sticky; top:0; background:#e8edf5; z-index:2; cursor:pointer; user-select:none; font-weight:600; font-size:13px; }
+th.nosort { cursor:default; }
+th .arrow { color:var(--accent2); }
+tbody tr { background:hsl(var(--h,0),70%,96%); box-shadow:inset 5px 0 0 hsl(var(--h,0),55%,62%); }
+tbody tr:hover { background:hsl(var(--h,0),70%,92%); }
+tbody tr.ticked { background:hsl(var(--h,0),75%,88%); }
+tbody tr.ticked:hover { background:hsl(var(--h,0),75%,84%); }
+tr.dupe td.name::after { content:"  ⚠ another version of this cut is also ticked"; color:var(--warn); font-size:12px; }
+tr.hiddenrow { opacity:.45; }
+td.c, th.c { text-align:center; }
+td.dur { font-variant-numeric:tabular-nums; font-family:Consolas, monospace; }
+td input[type=checkbox] { width:17px; height:17px; cursor:pointer; }
+.eye { background:none; border:1px solid #cbd5e1; border-radius:4px; padding:2px 8px; cursor:pointer; color:var(--muted); font-size:12px; }
+.eye:hover { background:#fee2e2; border-color:#ef4444; color:#b91c1c; }
+tr.hiddenrow .eye:hover { background:#dcfce7; border-color:#22c55e; color:#15803d; }
+.note { padding:8px 16px; color:var(--muted); font-size:12px; background:#fff; border-top:1px solid var(--line); }
+
+/* ---------- board ---------- */
+#board { flex:1; overflow:auto; background:#e9e1cc; background-image:radial-gradient(#cfc6ad 1.2px, transparent 1.2px); background-size:22px 22px; position:relative; }
+#zoomWrap { position:relative; }
+#canvas { position:absolute; left:0; top:0; transform-origin:0 0; }
+#wires { position:absolute; left:0; top:0; z-index:0; pointer-events:none; }
+.wire { fill:none; stroke:#475569; stroke-width:2.5; }
+.wire.temp { stroke:#2f5597; stroke-dasharray:6 5; }
+.wirex { pointer-events:all; cursor:pointer; }
+.wirex circle { fill:#fff; stroke:#475569; stroke-width:1.5; }
+.wirex text { font:bold 12px sans-serif; fill:#b91c1c; text-anchor:middle; dominant-baseline:central; }
+.wirex:hover circle { fill:#fee2e2; stroke:#b91c1c; }
+.marquee { position:absolute; border:1.5px dashed #2563eb; background:rgba(37,99,235,.12); z-index:6; pointer-events:none; }
+.node { position:absolute; z-index:1; border-radius:4px; box-shadow:2px 4px 9px rgba(0,0,0,.28); font-size:13px; touch-action:none; }
+.node.sel { outline:3px solid #2563eb; outline-offset:2px; }
+.node.ishidden { opacity:.45; }
+.node.ishidden .port { pointer-events:none; }
+.node .hdr { display:flex; align-items:flex-start; gap:6px; cursor:grab; }
+.node .hdr:active { cursor:grabbing; }
+.node .grip { text-align:center; font-size:11px; letter-spacing:2px; color:rgba(0,0,0,.35); cursor:grab; padding:2px 0 0; line-height:12px; user-select:none; }
+.node .grip:active { cursor:grabbing; }
+.node .title { flex:1; font-weight:600; word-break:break-word; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; line-height:1.25; }
+.node .x { border:0; background:rgba(0,0,0,.08); border-radius:50%; width:20px; height:20px; line-height:18px; cursor:pointer; color:#555; font-size:14px; padding:0; flex:none; }
+.node .x:hover { background:#ef4444; color:#fff; }
+.node .proj { font-size:10.5px; color:#444; letter-spacing:.2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.node .dur { font-family:Consolas, monospace; font-weight:bold; }
+.node .start { font-size:10.5px; color:#555; }
+.hidebtn { border:1px solid rgba(0,0,0,.25); background:rgba(255,255,255,.6); border-radius:10px; font-size:10.5px; padding:1px 8px; cursor:pointer; color:#444; }
+.hidebtn:hover { background:#fff; border-color:#2f5597; color:#1f3864; }
+
+/* timeline note: about 160 wide, near square */
+.node.tl { width:160px; border-top:6px solid #999; }
+.node.tl.missing { outline:2px dashed #dc2626; }
+.node.tl .hdr { min-height:34px; padding:5px 6px 2px 8px; }
+.node.tl .title { font-size:12.5px; }
+.node.tl .proj { padding:0 8px; }
+.node.tl .dur { padding:1px 8px; font-size:14px; }
+.node.tl .missingnote { color:#b91c1c; font-size:10.5px; padding:0 8px; }
+.node.tl details.ndet { margin:2px 8px 0; }
+.node.tl details.ndet summary { cursor:pointer; font-size:11px; color:var(--accent2); user-select:none; padding:1px 0; }
+.node.tl textarea.notes { display:block; width:100%; box-sizing:border-box; height:44px; margin-top:2px; resize:none; font:11px/1.25 "Segoe UI", Arial, sans-serif; border:1px solid rgba(0,0,0,.2); border-radius:3px; background:rgba(255,255,255,.65); padding:2px 4px; }
+.node.tl .foot { display:flex; flex-direction:column; padding:3px 8px 5px; min-height:26px; font-family:Consolas, monospace; }
+
+/* slot note (Ad break, Titles, ...): one slim row */
+.node.slot { width:92px; height:60px; display:flex; align-items:stretch; gap:3px; padding:0 4px 0 0; border-left:6px solid #999; }
+.node.slot .grip { width:10px; font-size:14px; letter-spacing:0; line-height:60px; padding:0; flex:none; height:60px; }
+.node.slot .body { flex:1; min-width:0; display:flex; flex-direction:column; justify-content:center; gap:4px; }
+.node.slot .row1 { display:flex; align-items:center; gap:1px; }
+.node.slot input.label { flex:1; min-width:0; border:0; background:transparent; font:600 11.5px "Segoe UI", Arial, sans-serif; padding:1px 0; border-bottom:1px dashed rgba(0,0,0,.25); }
+.node.slot input.sdur { width:100%; box-sizing:border-box; font:bold 13px Consolas, monospace; text-align:center; border:1px solid rgba(0,0,0,.25); border-radius:3px; background:rgba(255,255,255,.7); padding:2px 0; }
+.node.slot .x { width:16px; height:16px; line-height:14px; font-size:12px; }
+
+/* programme note */
+.node.prog { width:240px; background:#fff; border-top:8px solid var(--accent); }
+.node.prog .hdr { padding:2px 8px 0 10px; align-items:center; }
+.node.prog input.pname { flex:1; min-width:0; font:bold 16px "Segoe UI", Arial, sans-serif; border:0; border-bottom:2px solid #cbd5e1; padding:2px 0; background:transparent; }
+.node.prog .total { padding:4px 10px 0; font-size:12px; color:var(--muted); }
+.node.prog .total b { font:bold 22px Consolas, monospace; color:var(--accent); display:block; }
+.node.prog .human { padding:0 10px; font-size:12px; color:var(--muted); }
+.node.prog details { margin:6px 10px 2px; border-top:1px solid var(--line); }
+.node.prog summary { cursor:pointer; font-size:12px; color:var(--accent2); padding:3px 0; user-select:none; }
+.node.prog ol { margin:2px 0 4px; padding:0; list-style:none; max-height:170px; overflow:auto; font-size:11.5px; }
+.node.prog li { display:flex; flex-wrap:wrap; gap:0 6px; padding:2px 0; border-bottom:1px dotted var(--line); }
+.node.prog li .t { font-family:Consolas, monospace; color:var(--muted); flex:none; white-space:nowrap; }
+.node.prog li .n { order:3; flex-basis:100%; overflow-wrap:anywhere; color:#111; }
+.node.prog li .d { margin-left:auto; font-family:Consolas, monospace; flex:none; white-space:nowrap; }
+.node.prog .copybtn { margin:2px 0 8px; }
+.node.prog details { margin-bottom:8px; }
+
+.port { position:absolute; top:24px; width:18px; height:18px; margin-top:-9px; border-radius:50%; background:#fff; border:3px solid #475569; z-index:3; }
+.node.slot .port { top:30px; }
+.port.in { left:-9px; }
+.port.out { right:-9px; cursor:crosshair; }
+.node.slot .port.in { left:-15px; }
+.port.out:hover, .port.in.hot { background:#2f5597; border-color:#1f3864; transform:scale(1.25); }
+.boardhint { color:var(--muted); font-size:12px; }
+.zoombox { display:flex; align-items:center; gap:4px; }
+.zoombox .pct { min-width:44px; text-align:center; font-size:13px; font-variant-numeric:tabular-nums; }
+.tag { display:inline-block; margin-left:6px; padding:0 7px; border-radius:9px; background:#e5e7eb; color:#4b5563; font-size:11px; }
+td.notescell { min-width:220px; }
+td.notescell textarea { width:100%; min-width:200px; height:28px; resize:vertical; font:12.5px "Segoe UI", Arial, sans-serif; border:1px solid #d1d5db; border-radius:4px; padding:3px 6px; }
+.toast { position:fixed; bottom:18px; left:50%; transform:translateX(-50%); background:#111827; color:#fff; padding:9px 16px; border-radius:6px; font-size:13px; opacity:0; pointer-events:none; transition:opacity .25s; z-index:50; max-width:80vw; }
+.toast.show { opacity:.95; }
+.empty { padding:40px; color:var(--muted); text-align:center; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Programme Planner</h1>
+  <div class="tabs">
+    <button id="tabT" class="on">Timelines</button>
+    <button id="tabB">Board <span id="boardCount"></span></button>
+  </div>
+  <div class="hdr-right">
+    <label title="Used for all timecode sums. Drop-frame is not handled.">Frame rate <input id="fps" type="number" min="1" max="120" step="1" value="25"></label>
+    <button class="btn" id="btnExport" title="Save everything (table, ticks, board) as a backup file">Export JSON</button>
+    <button class="btn" id="btnImport" title="Load a backup made with Export JSON">Import JSON</button>
+    <button class="btn" id="btnReset" title="Back to the built-in table, with no ticks or board">Reset</button>
+    <input type="file" id="fileJson" accept=".json,application/json" hidden>
+  </div>
+</header>
+
+<section id="secT" class="on">
+  <div class="toolbar">
+    <input id="q" type="search" placeholder="Search cut or project">
+    <select id="proj"><option value="">All projects</option></select>
+    <label><input type="checkbox" id="onlyTicked"> Show ticked only</label>
+    <label><input type="checkbox" id="showHidden"> Show hidden</label>
+    <button class="btn" id="btnSuggest" title="In cuts that have several versions (Cut 1, Cut 2, Cut 3), tick the highest-numbered one">Suggest latest</button>
+    <button class="btn" id="btnCsv" title="Replace the table with a newer CSV from the Resolve script. Ticks, hides and the board are kept.">Load CSV</button>
+    <input type="file" id="fileCsv" accept=".csv,text/csv" hidden>
+    <span class="spacer"></span>
+    <span class="warnpill" id="dupeNote"></span>
+    <span class="pill" id="counts"></span>
+  </div>
+  <div class="tablewrap">
+    <table id="tbl">
+      <thead><tr>
+        <th class="nosort c" title="Tick the working or latest version of each cut">Select</th>
+        <th data-col="name">Cut Name <span class="arrow"></span></th>
+        <th data-col="dur">Duration <span class="arrow"></span></th>
+        <th data-col="project">Project <span class="arrow"></span></th>
+        <th data-col="created">Project Created <span class="arrow"></span></th>
+        <th data-col="modified">Project Modified <span class="arrow"></span></th>
+        <th class="nosort">Notes</th>
+        <th class="nosort c">Hide</th>
+      </tr></thead>
+      <tbody id="tbody"></tbody>
+    </table>
+    <div id="emptyNote" class="empty" hidden>No timelines match.</div>
+  </div>
+  <div class="note">The two date columns are the project's dates. Resolve gives no created or modified date for a timeline.</div>
+</section>
+
+<section id="secB">
+  <div class="toolbar">
+    <button class="btn primary" id="addProg">+ Programme</button>
+    <button class="btn" data-slot="ad">+ Ad break</button>
+    <button class="btn" data-slot="titles">+ Titles</button>
+    <button class="btn" data-slot="credits">+ Credits</button>
+    <button class="btn" data-slot="custom">+ Custom</button>
+    <span class="spacer"></span>
+    <label title="Make timeline notes wider for longer cuts"><input type="checkbox" id="propW"> Width by duration</label>
+    <span class="boardhint">Drag a box to select, Shift-click to add. Drag a note to move all selected.</span>
+    <div class="zoombox">
+      <button class="btn" id="zoomOut" title="Zoom out">−</button>
+      <span class="pct" id="zoomPct">100%</span>
+      <button class="btn" id="zoomIn" title="Zoom in">+</button>
+      <button class="btn" id="zoomReset" title="Back to 100%">Reset</button>
+    </div>
+  </div>
+  <div id="board"><div id="zoomWrap"><div id="canvas"><svg id="wires" xmlns="http://www.w3.org/2000/svg"></svg></div></div></div>
+</section>
+
+<div id="toast" class="toast"></div>
+
+<script>
+"use strict";
+/* ================================================================
+   DATA: the timelines that come built in (Cut Name, Duration, Project,
+   Project Created, Project Modified). "Load CSV" replaces them.
+   ================================================================ */
+const EMBED = [["Reuben Wheel Loader multicam Cut 1410", "01:45:44:12", "RESTOS_26_REUBEN_LOADER", "2026-10-22 11:32", "2026-12-16 12:19"], ["Reuben_Part1_Cut 2", "00:07:10:10", "RESTOS_26_REUBEN_LOADER", "2026-10-22 11:32", "2026-12-16 12:19"], ["Reuben_Part2_Cut 1", "00:10:10:20", "RESTOS_26_REUBEN_LOADER", "2026-10-22 11:32", "2026-12-16 12:19"], ["Reuben_Part2_Cut 2", "00:10:35:00", "RESTOS_26_REUBEN_LOADER", "2026-10-22 11:32", "2026-12-16 12:19"], ["Reuben_Part2_Cut 3", "00:09:59:20", "RESTOS_26_REUBEN_LOADER", "2026-10-22 11:32", "2026-12-16 12:19"], ["Reuben_Part2_Cut 5", "00:10:23:04", "RESTOS_26_REUBEN_LOADER", "2026-10-22 11:32", "2026-12-16 12:19"], ["Reuben_Part2_Cut 6", "00:10:30:20", "RESTOS_26_REUBEN_LOADER", "2026-10-22 11:32", "2026-12-16 12:19"], ["Reuben Loader Planetary Cut Down", "01:02:33:09", "RESTOS_26_REUBEN_LOADER", "2026-10-22 11:32", "2026-12-16 12:19"], ["2026 1114 Reuben Loader Hitch Welding Cut Down 1", "01:44:55:14", "RESTOS_26_REUBEN_LOADER", "2026-10-22 11:32", "2026-12-16 12:19"], ["RESTOS_2026 1127 Cut Down", "01:15:02:20", "RESTOS_26_REUBEN_LOADER", "2026-10-22 11:32", "2026-12-16 12:19"], ["RESTOS_2026 1128 Cut Down", "01:08:01:04", "RESTOS_26_REUBEN_LOADER", "2026-10-22 11:32", "2026-12-16 12:19"], ["Reuben_Part4_Cut 1", "00:14:21:09", "RESTOS_26_REUBEN_LOADER", "2026-10-22 11:32", "2026-12-16 12:19"], ["Reuben_Part4_Cut 2", "00:11:01:09", "RESTOS_26_REUBEN_LOADER", "2026-10-22 11:32", "2026-12-16 12:19"], ["Reuben_Part5_Cut 1", "00:12:57:19", "RESTOS_26_REUBEN_LOADER", "2026-10-22 11:32", "2026-12-16 12:19"], ["Reuben_Part5_Cut 2", "00:12:36:16", "RESTOS_26_REUBEN_LOADER", "2026-10-22 11:32", "2026-12-16 12:19"], ["Gulf Oil Intro Cut 1", "00:44:08:21", "RESTOS_26_GULF_OIL", "2026-09-25 09:24", "2026-12-10 21:12"], ["0826 Multicam Cut down", "01:12:31:16", "RESTOS_26_GULF_OIL", "2026-09-25 09:24", "2026-12-10 21:12"], ["Gulf_Wagon_Part1_Cut 2", "00:11:49:22", "RESTOS_26_GULF_OIL", "2026-09-25 09:24", "2026-12-10 21:12"], ["Gulf_Wagon_Part2_Cut 1", "00:12:04:18", "RESTOS_26_GULF_OIL", "2026-09-25 09:24", "2026-12-10 21:12"], ["Gulf Wagon 20261010 Cut Down", "00:15:19:08", "RESTOS_26_GULF_OIL", "2026-09-25 09:24", "2026-12-10 21:12"], ["Gulf Wagon 20261011 Cut Down", "00:35:20:07", "RESTOS_26_GULF_OIL", "2026-09-25 09:24", "2026-12-10 21:12"], ["Debes 01072026 Cut Down", "00:51:30:24", "RESTOS_26_DEBES_BROS", "2026-10-15 09:17", "2026-12-08 15:40"], ["Debes Bros 02072026 Cut down", "01:22:14:22", "RESTOS_26_DEBES_BROS", "2026-10-15 09:17", "2026-12-08 15:40"], ["Debes_Part1_CUT 2", "00:08:21:01", "RESTOS_26_DEBES_BROS", "2026-10-15 09:17", "2026-12-08 15:40"], ["Debes_Part2_CUT 2", "00:13:14:24", "RESTOS_26_DEBES_BROS", "2026-10-15 09:17", "2026-12-08 15:40"], ["Debes_Part1_CUT 4", "00:09:27:03", "RESTOS_26_DEBES_BROS", "2026-10-15 09:17", "2026-12-08 15:40"], ["Drag Bike 0708 Multi1 Cut Down", "01:03:20:22", "RESTOS_26_DRAG_BIKE", "2026-10-12 15:18", "2026-12-10 12:17"], ["DRAG_BIKE_20261016_Reuben Day Cut Down", "02:02:33:14", "RESTOS_26_DRAG_BIKE", "2026-10-12 15:18", "2026-12-10 12:17"], ["Grahams Cut 1", "00:04:22:07", "RESTOS_26_GRAHAMS", "2026-09-21 19:17", "2026-12-08 16:10"], ["Grahams Cut 2", "00:19:53:24", "RESTOS_26_GRAHAMS", "2026-09-21 19:17", "2026-12-08 16:10"], ["Grahams Cut 2 Backup", "00:09:10:19", "RESTOS_26_GRAHAMS", "2026-09-21 19:17", "2026-12-08 16:10"], ["Grahams Cut3", "00:17:42:18", "RESTOS_26_GRAHAMS", "2026-09-21 19:17", "2026-12-08 16:10"], ["Lightning Day 0808 Cut Down 1", "01:16:16:04", "RESTOS_26_LIGHTNING", "2026-10-19 09:47", "2026-12-11 18:10"], ["Lightning Day 0829 Cut Down 1", "01:25:01:14", "RESTOS_26_LIGHTNING", "2026-10-19 09:47", "2026-12-11 18:10"], ["Lightning Day 0830 Cut Down 1", "01:12:17:03", "RESTOS_26_LIGHTNING", "2026-10-19 09:47", "2026-12-11 18:10"], ["Lightning_Part1_Cut 3", "00:13:58:14", "RESTOS_26_LIGHTNING", "2026-10-19 09:47", "2026-12-11 18:10"], ["Lightning_Part2_Cut 1", "00:12:52:14", "RESTOS_26_LIGHTNING", "2026-10-19 09:47", "2026-12-11 18:10"], ["Rover Pt1 Cut 2", "00:12:21:03", "RESTOS_26_ROVER", "2026-09-21 15:49", "2026-12-08 16:10"], ["Rover Pt1 Cut", "00:27:54:03", "RESTOS_26_ROVER", "2026-09-21 15:49", "2026-12-08 16:10"], ["Rover_Pt3 Cut 1", "00:04:28:16", "RESTOS_26_ROVER", "2026-09-21 15:49", "2026-12-08 16:10"], ["ROVER 0706 multicam Cut down copy", "01:49:11:10", "RESTOS_26_ROVER", "2026-09-21 15:49", "2026-12-08 16:10"], ["ROVER 0826 Multicam Cutdown", "00:43:20:09", "RESTOS_26_ROVER", "2026-09-21 15:49", "2026-12-08 16:10"], ["Rover 0825 Multicam Cutdown", "01:40:45:11", "RESTOS_26_ROVER", "2026-09-21 15:49", "2026-12-08 16:10"], ["Rover 0810 Multicam Cutdown", "00:32:29:22", "RESTOS_26_ROVER", "2026-09-21 15:49", "2026-12-08 16:10"], ["Rover 0716 multicam Cutdown", "01:00:20:17", "RESTOS_26_ROVER", "2026-09-21 15:49", "2026-12-08 16:10"], ["ROVER 0706 multicam Cut down", "01:49:11:10", "RESTOS_26_ROVER", "2026-09-21 15:49", "2026-12-08 16:10"], ["Rover Pt2 Cut 1", "00:22:03:12", "RESTOS_26_ROVER", "2026-09-21 15:49", "2026-12-08 16:10"], ["Rover_Pt2 Cut 2", "00:08:41:12", "RESTOS_26_ROVER", "2026-09-21 15:49", "2026-12-08 16:10"], ["Rover_Pt3 Cut 2", "00:06:27:12", "RESTOS_26_ROVER", "2026-09-21 15:49", "2026-12-08 16:10"], ["Rover_Pt3 Cut 3", "00:08:49:08", "RESTOS_26_ROVER", "2026-09-21 15:49", "2026-12-08 16:10"], ["Rover_Pt1 Cut 3", "00:08:04:18", "RESTOS_26_ROVER", "2026-09-21 15:49", "2026-12-08 16:10"], ["Rover_Pt1 Cut 4", "00:07:55:05", "RESTOS_26_ROVER", "2026-09-21 15:49", "2026-12-08 16:10"], ["Rover_Pt2 Cut 2 - New VO", "00:08:41:12", "RESTOS_26_ROVER", "2026-09-21 15:49", "2026-12-08 16:10"], ["Rover_Pt1 Cut 4 - New VO", "00:07:55:05", "RESTOS_26_ROVER", "2026-09-21 15:49", "2026-12-08 16:10"], ["Rover_Pt1 Cut 5", "00:07:29:05", "RESTOS_26_ROVER", "2026-09-21 15:49", "2026-12-08 16:10"], ["Rover_Pt2 Cut 3", "00:08:49:17", "RESTOS_26_ROVER", "2026-09-21 15:49", "2026-12-08 16:10"], ["Rover_Pt3 Cut 4", "00:09:21:08", "RESTOS_26_ROVER", "2026-09-21 15:49", "2026-12-08 16:10"], ["Mark Brock IV Cut 2", "00:06:07:02", "RESTOS_26_SALTBURN", "2026-09-25 09:11", "2026-12-08 16:10"], ["Mark Brock IV Cut 1 copy", "00:11:45:16", "RESTOS_26_SALTBURN", "2026-09-25 09:11", "2026-12-08 16:10"], ["Saltburn Cut 1", "00:05:31:01", "RESTOS_26_SALTBURN", "2026-09-25 09:11", "2026-12-08 16:10"], ["Dave and Trevor at Lincoln Yard Cut 1", "00:44:21:15", "RESTOS_26_SALTBURN", "2026-09-25 09:11", "2026-12-08 16:10"], ["Dave and Trevor at Lincoln Yard cut 2", "00:25:28:03", "RESTOS_26_SALTBURN", "2026-09-25 09:11", "2026-12-08 16:10"], ["Saltburn Cut 4", "00:11:09:03", "RESTOS_26_SALTBURN", "2026-09-25 09:11", "2026-12-08 16:10"], ["Saltburn Cut 2", "00:33:09:08", "RESTOS_26_SALTBURN", "2026-09-25 09:11", "2026-12-08 16:10"], ["2026_09_22 Stained Glass FX6 Cut down", "05:42:41:07", "RESTOS_26_SALTBURN", "2026-09-25 09:11", "2026-12-08 16:10"], ["Dave IV jumpcut", "00:21:30:05", "RESTOS_26_SALTBURN", "2026-09-25 09:11", "2026-12-08 16:10"], ["Saltburn Cut 3", "00:11:14:08", "RESTOS_26_SALTBURN", "2026-09-25 09:11", "2026-12-08 16:10"], ["Mark Brock IV Cut 3", "00:06:37:00", "RESTOS_26_SALTBURN", "2026-09-25 09:11", "2026-12-08 16:10"], ["Saltburn Cut 4 - New VO", "00:07:35:18", "RESTOS_26_SALTBURN", "2026-09-25 09:11", "2026-12-08 16:10"], ["Mark Brock IV Cut 3 - New VO", "00:10:55:24", "RESTOS_26_SALTBURN", "2026-09-25 09:11", "2026-12-08 16:10"], ["Mark Brock IV Cut 3 - Extra Bits", "00:00:41:12", "RESTOS_26_SALTBURN", "2026-09-25 09:11", "2026-12-08 16:10"], ["Saltburn Pt1 Cut 5", "00:08:21:20", "RESTOS_26_SALTBURN", "2026-09-25 09:11", "2026-12-08 16:10"], ["Saltburn Pt2 Cut 4", "00:11:54:24", "RESTOS_26_SALTBURN", "2026-09-25 09:11", "2026-12-08 16:10"], ["SHUTTLEWORTH Day 1 Gul Spray Cut Down 1", "01:18:53:01", "RESTOS_26_SHUTTLEWORTH", "2026-10-21 10:02", "2026-10-21 22:06"], ["SHUTTLEWORTH Day 1 Collection Cut Down 1", "00:47:05:18", "RESTOS_26_SHUTTLEWORTH", "2026-10-21 10:02", "2026-10-21 22:06"], ["Engine into Car Cut 1", "00:29:04:15", "RESTOS_26_SUNBEAM", "2026-09-25 09:08", "2026-12-08 16:10"], ["Engine into Car multicam Cut 1", "00:15:14:17", "RESTOS_26_SUNBEAM", "2026-09-25 09:08", "2026-12-08 16:10"], ["Day 4 Crating Up cut 2", "00:08:07:17", "RESTOS_26_SUNBEAM", "2026-09-25 09:08", "2026-12-08 16:10"], ["Sunbeam Cut 1", "00:02:39:10", "RESTOS_26_SUNBEAM", "2026-09-25 09:08", "2026-12-08 16:10"], ["Sunbeam Cut 2", "00:12:02:17", "RESTOS_26_SUNBEAM", "2026-09-25 09:08", "2026-12-08 16:10"], ["Sunbeam Cut 3", "00:15:55:19", "RESTOS_26_SUNBEAM", "2026-09-25 09:08", "2026-12-08 16:10"], ["Sunbeam Pt 1 Intro Cut 4", "00:13:23:24", "RESTOS_26_SUNBEAM", "2026-09-25 09:08", "2026-12-08 16:10"], ["Firing up the engine Cut 1", "00:06:17:00", "RESTOS_26_SUNBEAM", "2026-09-25 09:08", "2026-12-08 16:10"], ["Sunbeam Pt2 Engine into Car Cut 2", "00:05:37:12", "RESTOS_26_SUNBEAM", "2026-09-25 09:08", "2026-12-08 16:10"], ["Sunbeam Pt3 Fire up 2 & Bodywork on Cut 1", "00:05:45:19", "RESTOS_26_SUNBEAM", "2026-09-25 09:08", "2026-12-08 16:10"], ["Sunbeam Pt4 Crating Up cut 2", "00:06:05:20", "RESTOS_26_SUNBEAM", "2026-09-25 09:08", "2026-12-08 16:10"], ["Sunbeam Pt 1 Intro Cut 5", "00:12:14:17", "RESTOS_26_SUNBEAM", "2026-09-25 09:08", "2026-12-08 16:10"], ["Sunbeam Pt2 Engine into Car Cut 3", "00:05:45:24", "RESTOS_26_SUNBEAM", "2026-09-25 09:08", "2026-12-08 16:10"], ["Sunbeam Pt3 Fire up 2 & Bodywork on Cut 2", "00:05:50:23", "RESTOS_26_SUNBEAM", "2026-09-25 09:08", "2026-12-08 16:10"], ["Sunbeam Pt4 Crating Up Cut 3", "00:05:53:21", "RESTOS_26_SUNBEAM", "2026-09-25 09:08", "2026-12-08 16:10"], ["Wayfarer 0626 Cut down", "01:25:22:15", "RESTOS_26_WAYFARER", "2026-10-26 09:38", "2026-12-08 16:10"], ["Wayfarer 0717 Cut down", "01:04:28:06", "RESTOS_26_WAYFARER", "2026-10-26 09:38", "2026-12-08 16:10"], ["Wayfarer 0924 Cut down", "00:36:14:06", "RESTOS_26_WAYFARER", "2026-10-26 09:38", "2026-12-08 16:10"], ["Wayfarer 0925 Cut down", "01:06:32:16", "RESTOS_26_WAYFARER", "2026-10-26 09:38", "2026-12-08 16:10"], ["Wayfarer 1109 Cut down", "00:49:41:22", "RESTOS_26_WAYFARER", "2026-10-26 09:38", "2026-12-08 16:10"], ["Wayfarer_Part1_Cut 1", "00:10:54:21", "RESTOS_26_WAYFARER", "2026-10-26 09:38", "2026-12-08 16:10"]];
+
+const LS_KEY = "programmePlanner.v1";
+const NODE_W = { tl: 160, slot: 92, prog: 240 };
+const SLOT_DEFAULTS = {
+  ad:      { label: "Ad break", dur: "00:00:06:00", color: "#f9a8d4", bg: "#fdf2f8" },
+  titles:  { label: "Titles",   dur: "00:01:30:00", color: "#7dd3fc", bg: "#f0f9ff" },
+  credits: { label: "Credits",  dur: "00:00:20:00", color: "#86efac", bg: "#f0fdf4" },
+  custom:  { label: "Custom",   dur: "00:00:10:00", color: "#d1d5db", bg: "#f3f4f6" }
+};
+
+/* ---------------- small helpers ---------------- */
+const $ = (s, r) => (r || document).querySelector(s);
+const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
+const pad2 = n => String(n).padStart(2, "0");
+
+/* ---------------- timecode maths ----------------
+   Everything is added up as whole FRAMES, then turned back into
+   HH:MM:SS:FF, so 00:10:35:00 + 00:09:59:20 comes out right.
+   Typing rules: "2:00" = 2 min 0 s, "1:30:00" = 1 h 30 m 0 s,
+   "00:02:00:00" = full timecode, "90" = 90 seconds. */
+function tcToFrames(str, fps) {
+  if (str == null) return null;
+  const t = String(str).trim();
+  if (!t) return null;
+  const parts = t.split(/[:;.]/).map(p => p.trim());
+  if (parts.some(p => !/^\d+$/.test(p))) return null;
+  const n = parts.map(Number), base = Math.round(fps);
+  let h = 0, m = 0, s = 0, f = 0;
+  if (n.length === 4) { h = n[0]; m = n[1]; s = n[2]; f = n[3]; }
+  else if (n.length === 3) { h = n[0]; m = n[1]; s = n[2]; }
+  else if (n.length === 2) { m = n[0]; s = n[1]; }
+  else if (n.length === 1) { s = n[0]; }
+  else return null;
+  if (n.length === 4 && f >= base) return null;
+  if (n.length >= 2 && s >= 60) return null;
+  if (n.length >= 3 && m >= 60) return null;
+  return (h * 3600 + m * 60 + s) * base + f;
+}
+function framesToTc(fr, fps) {
+  const base = Math.round(fps);
+  fr = Math.max(0, Math.round(fr));
+  const f = fr % base, secs = Math.floor(fr / base);
+  return pad2(Math.floor(secs / 3600)) + ":" + pad2(Math.floor(secs / 60) % 60) + ":" + pad2(secs % 60) + ":" + pad2(f);
+}
+function humanDur(fr, fps) {
+  const secs = Math.round(fr / Math.round(fps));
+  const h = Math.floor(secs / 3600), m = Math.floor(secs / 60) % 60, s = secs % 60;
+  return h ? h + "h " + pad2(m) + "m " + pad2(s) + "s" : m + "m " + pad2(s) + "s";
+}
+
+/* ---------------- CSV ---------------- */
+function parseCsv(text) {
+  text = text.replace(/^﻿/, "");
+  const rows = []; let row = [], cur = "", q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) {
+      if (c === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else q = false; }
+      else cur += c;
+    } else if (c === '"') q = true;
+    else if (c === ",") { row.push(cur); cur = ""; }
+    else if (c === "\n" || c === "\r") {
+      if (c === "\r" && text[i + 1] === "\n") i++;
+      row.push(cur); cur = ""; rows.push(row); row = [];
+    } else cur += c;
+  }
+  if (cur !== "" || row.length) { row.push(cur); rows.push(row); }
+  return rows.filter(r => r.some(x => x.trim() !== ""));
+}
+function rowsFromCsv(text) {
+  const t = parseCsv(text);
+  if (t.length < 2) throw new Error("No data rows found in that file.");
+  const hdr = t[0].map(h => h.trim().toLowerCase());
+  const iN = hdr.indexOf("cut name"), iD = hdr.indexOf("duration"), iP = hdr.indexOf("project");
+  const iC = hdr.findIndex(h => h.includes("created")), iM = hdr.findIndex(h => h.includes("modified"));
+  if (iN < 0 || iD < 0 || iP < 0) throw new Error("The CSV needs columns called Cut Name, Duration and Project.");
+  return t.slice(1).map(r => [r[iN] || "", r[iD] || "", r[iP] || "", iC >= 0 ? (r[iC] || "") : "", iM >= 0 ? (r[iM] || "") : ""]);
+}
+function buildRows(arr) {
+  const seen = {};
+  return arr.map(a => {
+    let k = a[2] + "||" + a[0];
+    if (seen[k]) { seen[k]++; k += "#" + seen[k]; } else seen[k] = 1;
+    return { key: k, name: a[0], dur: a[1], project: a[2], created: a[3], modified: a[4] };
+  });
+}
+
+/* ---------------- "cut family" logic ----------------
+   "Rover_Pt1 Cut 2" and "Rover Pt1 Cut 5" are versions of the same cut:
+   same project, same text before the word "cut". The number after
+   "cut" is the version. */
+function famInfo(r) {
+  const n = r.name.toLowerCase().replace(/_/g, " ").replace(/\s+/g, " ").trim();
+  const i = n.search(/\bcut/);
+  if (i < 0) return { fam: r.project + "|" + n, ver: 0, hasCut: false };
+  const prefix = n.slice(0, i).trim();
+  const m = n.slice(i).match(/cut\D*?(\d+)/);
+  return { fam: r.project + "|" + (prefix || n), ver: m ? parseInt(m[1], 10) : 0, hasCut: !!prefix };
+}
+const BAD_WORDS = /(copy|backup|extra|\bold\b|temp)/i;
+function pickLatest(group, fps) {           // group: [{r, ver, idx}]
+  let best = null;
+  for (const g of group) {
+    // Highest version wins. Then: not a copy/backup/extra. Then: the longer name ("Cut 4 - New VO" beats "Cut 4"). Then: later in the list.
+    const bad = BAD_WORDS.test(g.r.name) ? 0 : 1;
+    const score = [g.ver, bad, g.r.name.length, g.idx];
+    if (!best) { best = { g, score }; continue; }
+    for (let i = 0; i < 4; i++) {
+      if (score[i] > best.score[i]) { best = { g, score }; break; }
+      if (score[i] < best.score[i]) break;
+    }
+  }
+  return best.g;
+}
+function planSuggest(rows, hidden, fps) {   // returns {families, tick:[keys], untick:[keys]}
+  const groups = {};
+  rows.forEach((r, idx) => {
+    if (hidden[r.key]) return;
+    const f = famInfo(r);
+    if (!f.hasCut) return;
+    (groups[f.fam] = groups[f.fam] || []).push({ r, ver: f.ver, idx });
+  });
+  const plan = { families: 0, tick: [], untick: [] };
+  Object.keys(groups).forEach(k => {
+    const g = groups[k];
+    if (g.length < 2) return;
+    plan.families++;
+    const best = pickLatest(g, fps);
+    g.forEach(x => (x === best ? plan.tick : plan.untick).push(x.r.key));
+  });
+  return plan;
+}
+
+/* ---------------- board maths ----------------
+   Each note has at most one wire out and one wire in, so notes form
+   chains. The chain's order is the running order. */
+function nodeFrames(n, S, rowBy) {
+  if (n.type === "prog") return 0;
+  if (n.type === "slot") return tcToFrames(n.dur, S.fps) || 0;
+  const row = rowBy[n.key];
+  return tcToFrames(row ? row.dur : (n.snap && n.snap.dur), S.fps) || 0;
+}
+function computeChains(S, rowBy) {
+  const byId = {}; S.nodes.forEach(n => byId[n.id] = n);
+  const succ = {}, pred = {};
+  S.wires.forEach(w => { if (byId[w.from] && byId[w.to]) { succ[w.from] = w.to; pred[w.to] = w.from; } });
+  const info = {};            // id -> {start, inChain}
+  const progs = {};           // progId -> {items:[node], total}
+  S.nodes.filter(n => !pred[n.id]).forEach(head => {
+    let t = 0, cur = head, items = [];
+    const chainLen = (() => { let c = 0, x = head; while (x) { c++; x = byId[succ[x.id]]; } return c; })();
+    while (cur) {
+      info[cur.id] = { start: t, inChain: chainLen > 1 };
+      if (cur.type === "prog") { progs[cur.id] = { items: items.slice(), total: t }; }
+      else { items.push(cur); t += nodeFrames(cur, S, rowBy); }
+      cur = byId[succ[cur.id]];
+    }
+  });
+  return { info, progs, succ, pred, byId };
+}
+function wouldLoop(S, from, to) {
+  const succ = {}; S.wires.forEach(w => succ[w.from] = w.to);
+  let cur = to, guard = 0;
+  while (cur && guard++ < 1000) { if (cur === from) return true; cur = succ[cur]; }
+  return false;
+}
+// One distinct colour per project: projects are sorted by name and given hues a golden-angle apart, so neighbours in the list look different.
+let hueMap = {};
+function buildHues(rows) {
+  const names = Array.from(new Set(rows.map(r => r.project))).sort();
+  hueMap = {}; names.forEach((p, i) => hueMap[p] = Math.round((i * 137.508 + 8) % 360));
+}
+function hueOf(s) {
+  if (s in hueMap) return hueMap[s];
+  let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 360; return h;
+}
+
+/* ================================================================
+   STATE
+   ================================================================ */
+function freshState() {
+  return { v: 1, fps: 25, rows: buildRows(EMBED), ticked: {}, hidden: {}, nodes: [], wires: [], pos: {}, nextId: 1, notes: {}, notesOpen: {}, propWidth: false, boardHidden: {}, zoom: 1 };
+}
+function fixState(s) {
+  s.ticked = s.ticked || {}; s.hidden = s.hidden || {}; s.nodes = s.nodes || []; s.wires = s.wires || []; s.pos = s.pos || {};
+  s.nextId = s.nextId || 1; s.fps = s.fps || 25; s.notes = s.notes || {}; s.notesOpen = s.notesOpen || {}; s.propWidth = !!s.propWidth; s.boardHidden = {}; s.zoom = s.zoom || 1;
+  return s;
+}
+function loadState() {
+  try {
+    const raw = localStorage.getItem(LS_KEY);
+    if (!raw) return null;
+    const s = JSON.parse(raw);
+    if (!s || !Array.isArray(s.rows)) return null;
+    return s;
+  } catch (e) { return null; }
+}
+let S = fixState(loadState() || freshState());
+let saveWarned = false, saveTimer = null;
+function saveNow() {
+  clearTimeout(saveTimer); saveTimer = null;
+  try { localStorage.setItem(LS_KEY, JSON.stringify(S)); }
+  catch (e) { if (!saveWarned) { saveWarned = true; toast("This browser would not save automatically. Use Export JSON to keep your work."); } }
+}
+function save() { clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 150); }
+// Save at once if the tab is closed or hidden before the short delay has run.
+window.addEventListener("pagehide", () => { if (saveTimer) saveNow(); });
+document.addEventListener("visibilitychange", () => { if (document.hidden && saveTimer) saveNow(); });
+function toast(msg) {
+  const t = $("#toast"); t.textContent = msg; t.classList.add("show");
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("show"), 3200);
+}
+let rowBy = {};
+function indexRows() { rowBy = {}; S.rows.forEach(r => rowBy[r.key] = r); buildHues(S.rows); }
+
+/* ================================================================
+   TABLE TAB
+   ================================================================ */
+const view = { sortCol: null, sortDir: 1, showHiddenNotes: false };
+
+function fillProjects() {
+  const sel = $("#proj"), cur = sel.value;
+  const names = Array.from(new Set(S.rows.map(r => r.project))).sort();
+  sel.innerHTML = '<option value="">All projects</option>' + names.map(p => '<option>' + esc(p) + '</option>').join("");
+  sel.value = names.includes(cur) ? cur : "";
+}
+function dupeKeys() {                       // ticked rows that share a family with another ticked row
+  const by = {};
+  S.rows.forEach(r => { if (S.ticked[r.key]) { const f = famInfo(r); if (f.hasCut) (by[f.fam] = by[f.fam] || []).push(r.key); } });
+  const bad = new Set(); Object.values(by).forEach(a => { if (a.length > 1) a.forEach(k => bad.add(k)); });
+  return { bad, families: Object.values(by).filter(a => a.length > 1).length };
+}
+function renderTable() {
+  const q = $("#q").value.trim().toLowerCase(), proj = $("#proj").value;
+  const onlyT = $("#onlyTicked").checked, showH = $("#showHidden").checked;
+  let rows = S.rows.filter(r => {
+    if (S.hidden[r.key] && !showH) return false;
+    if (onlyT && !S.ticked[r.key]) return false;
+    if (proj && r.project !== proj) return false;
+    if (q && !(r.name.toLowerCase().includes(q) || r.project.toLowerCase().includes(q) || (S.notes[r.key] || "").toLowerCase().includes(q))) return false;
+    return true;
+  });
+  if (view.sortCol) {
+    const c = view.sortCol, d = view.sortDir;
+    rows = rows.slice().sort((a, b) => {
+      let x = a[c], y = b[c];
+      if (c === "dur") { x = tcToFrames(x, S.fps) || 0; y = tcToFrames(y, S.fps) || 0; return (x - y) * d; }
+      return String(x).localeCompare(String(y), undefined, { numeric: true, sensitivity: "base" }) * d;
+    });
+  }
+  const dup = dupeKeys();
+  $("#tbody").innerHTML = rows.map(r => {
+    const t = !!S.ticked[r.key], h = !!S.hidden[r.key];
+    return '<tr class="' + (t ? "ticked " : "") + (h ? "hiddenrow " : "") + (dup.bad.has(r.key) ? "dupe" : "") + '" style="--h:' + hueOf(r.project) + '" data-key="' + esc(r.key) + '">' +
+      '<td class="c"><input type="checkbox" class="tick"' + (t ? " checked" : "") + (h ? " disabled" : "") + '></td>' +
+      '<td class="name">' + esc(r.name) + (t && S.boardHidden[r.key] ? '<span class="tag">hidden on board</span>' : '') + '</td><td class="dur">' + esc(r.dur) + '</td><td>' + esc(r.project) + '</td>' +
+      '<td>' + esc(r.created) + '</td><td>' + esc(r.modified) + '</td>' +
+      '<td class="notescell"><textarea class="notes" rows="1" placeholder="Notes">' + esc(S.notes[r.key] || "") + '</textarea></td>' +
+      '<td class="c"><button class="eye">' + (h ? "Unhide" : "Hide") + '</button></td></tr>';
+  }).join("");
+  $("#emptyNote").hidden = rows.length > 0;
+  $$("#tbl th[data-col]").forEach(th => {
+    th.querySelector(".arrow").textContent = th.dataset.col === view.sortCol ? (view.sortDir > 0 ? "▲" : "▼") : "";
+  });
+  const nHidden = S.rows.filter(r => S.hidden[r.key]).length, nTick = Object.keys(S.ticked).length;
+  $("#counts").textContent = rows.length + " shown of " + S.rows.length + "  ·  " + nTick + " ticked  ·  " + nHidden + " hidden";
+  const tickedFrames = S.rows.reduce((a, r) => a + (S.ticked[r.key] ? (tcToFrames(r.dur, S.fps) || 0) : 0), 0);
+  $("#counts").textContent += "  ·  Total ticked " + framesToTc(tickedFrames, S.fps);
+  $("#counts").title = "Added-up duration of every ticked timeline (" + nTick + " of them), including any you have hidden from the list.";
+  $("#dupeNote").textContent = dup.families ? "⚠ " + dup.families + " cut" + (dup.families > 1 ? "s have" : " has") + " more than one version ticked" : "";
+  const nOnBoard = nTick - Object.keys(S.boardHidden).filter(k => S.ticked[k]).length;
+  $("#boardCount").textContent = nOnBoard ? "(" + nOnBoard + ")" : "";
+}
+
+function toggleTick(key) {
+  if (S.ticked[key]) delete S.ticked[key]; else S.ticked[key] = true;
+  syncNodes(); renderTable(); renderBoard(); save();
+}
+function toggleHide(key) {
+  if (S.hidden[key]) delete S.hidden[key];
+  else { S.hidden[key] = true; delete S.ticked[key]; }
+  syncNodes(); renderTable(); renderBoard(); save();
+}
+
+$("#tbody").addEventListener("click", e => {
+  const tr = e.target.closest("tr"); if (!tr) return;
+  const key = tr.dataset.key;
+  if (e.target.classList.contains("tick")) toggleTick(key);
+  else if (e.target.classList.contains("eye")) toggleHide(key);
+});
+$("#tbody").addEventListener("input", e => {
+  if (e.target.classList.contains("notes")) setNote(e.target.closest("tr").dataset.key, e.target.value, "table");
+});
+$$("#tbl th[data-col]").forEach(th => th.addEventListener("click", () => {
+  const c = th.dataset.col;
+  if (view.sortCol === c) { if (view.sortDir > 0) view.sortDir = -1; else { view.sortCol = null; view.sortDir = 1; } }
+  else { view.sortCol = c; view.sortDir = 1; }
+  renderTable();
+}));
+["#q", "#proj", "#onlyTicked", "#showHidden"].forEach(id => $(id).addEventListener("input", renderTable));
+
+$("#btnSuggest").addEventListener("click", () => {
+  const plan = planSuggest(S.rows, S.hidden, S.fps);
+  if (!plan.families) { toast("No cuts with several versions were found."); return; }
+  if (!confirm("This will tick the highest-numbered version in " + plan.families + " cuts that have several versions, and untick their older versions.\n\nYou can review and change any tick afterwards. Continue?")) return;
+  plan.untick.forEach(k => delete S.ticked[k]);
+  plan.tick.forEach(k => S.ticked[k] = true);
+  syncNodes(); renderTable(); renderBoard(); save();
+  toast("Ticked the latest of " + plan.families + " cuts. Check them over.");
+});
+
+$("#btnCsv").addEventListener("click", () => $("#fileCsv").click());
+$("#fileCsv").addEventListener("change", e => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  const rd = new FileReader();
+  rd.onload = () => {
+    try {
+      const rows = buildRows(rowsFromCsv(String(rd.result)));
+      S.rows = rows;
+      const keys = new Set(rows.map(r => r.key));
+      Object.keys(S.hidden).forEach(k => { if (!keys.has(k)) delete S.hidden[k]; });
+      indexRows(); fillProjects(); syncNodes(); renderTable(); renderBoard(); save();
+      const missing = Object.keys(S.ticked).filter(k => !keys.has(k)).length;
+      toast("Loaded " + rows.length + " timelines." + (missing ? " " + missing + " ticked timeline(s) are no longer in this file (outlined in red on the board)." : ""));
+    } catch (err) { toast(err.message); }
+  };
+  rd.readAsText(f);
+});
+
+/* ================================================================
+   BOARD TAB
+   ================================================================ */
+const board = $("#board"), canvas = $("#canvas"), wrap = $("#zoomWrap"), svg = $("#wires");
+const nodeEls = {};
+const sel = new Set();                                   // ids of the selected notes
+const NODE_H = { tl: 128, slot: 60, prog: 190 };
+const PORT_Y = { tl: 24, slot: 30, prog: 24 };
+const byId = id => S.nodes.find(n => n.id === id);
+const isHid = n => n.type === "tl" && !!S.boardHidden[n.key];
+const isShown = n => !isHid(n) || view.showHiddenNotes;
+const zoom = () => S.zoom || 1;
+// Optional: timeline note width follows duration. Linear from 130px (very short) to 346px (30 min or more), so one very long cut doesn't squash the rest.
+const PROPW_CAP_MIN = 30;
+function updateMaxDur() {}
+function nodeW(n) {
+  if (n.type !== "tl" || !S.propWidth) return NODE_W[n.type];
+  const r = rowBy[n.key], f = r ? tcToFrames(r.dur, S.fps) || 0 : 0;
+  return Math.round(130 + 216 * Math.min(1, f / (PROPW_CAP_MIN * 60 * Math.round(S.fps))));
+}
+
+function freeSpot(w, h, x0, y0, cols, stepX, stepY) {
+  const live = S.nodes.filter(n => !isHid(n));
+  for (let i = 0; i < 400; i++) {
+    const x = x0 + (i % cols) * stepX, y = y0 + Math.floor(i / cols) * stepY;
+    const clash = live.some(n => x < n.x + nodeW(n) + 10 && x + w + 10 > n.x && y < n.y + NODE_H[n.type] + 10 && y + h + 10 > n.y);
+    if (!clash) return { x, y };
+  }
+  return { x: x0, y: y0 };
+}
+function syncNodes() {
+  indexRows();
+  const gone = [];
+  S.nodes.forEach(n => {
+    if (n.type === "tl" && !S.ticked[n.key]) { S.pos[n.key] = { x: n.x, y: n.y }; gone.push(n.id); delete S.boardHidden[n.key]; }
+  });
+  if (gone.length) {
+    S.nodes = S.nodes.filter(n => !gone.includes(n.id));
+    S.wires = S.wires.filter(w => !gone.includes(w.from) && !gone.includes(w.to));
+    gone.forEach(id => sel.delete(id));
+  }
+  Object.keys(S.ticked).forEach(key => {
+    const row = rowBy[key];
+    let n = S.nodes.find(x => x.type === "tl" && x.key === key);
+    if (!n) {
+      const p = S.pos[key] || freeSpot(NODE_W.tl, NODE_H.tl, 30, 30, 4, 192, 142);
+      n = { id: "t:" + key, type: "tl", key, x: p.x, y: p.y, snap: null };
+      S.nodes.push(n);
+    }
+    if (row) n.snap = { name: row.name, project: row.project, dur: row.dur };
+  });
+}
+function setBoardHidden(key, flag) {
+  const id = "t:" + key;
+  if (flag) {
+    S.boardHidden[key] = true;
+    S.wires = S.wires.filter(w => w.from !== id && w.to !== id);   // a hidden note drops out of any programme
+    sel.delete(id);
+  } else delete S.boardHidden[key];
+}
+
+function mmss(tc) {
+  const fr = tcToFrames(tc, S.fps); if (fr == null) return tc;
+  const t = Math.round(fr / S.fps), m = Math.floor(t / 60), sec = t % 60;
+  return (m < 10 ? "0" : "") + m + ":" + (sec < 10 ? "0" : "") + sec;
+}
+function nsumText(key) { return S.notes[key] ? "Notes ●" : "Notes"; }
+function nodeHtml(n) {
+  if (n.type === "tl") {
+    const row = rowBy[n.key], d = row || n.snap || { name: "?", project: "", dur: "00:00:00:00" };
+    return '<div class="hdr"><div class="title" title="' + esc(d.name) + '">' + esc(d.name) + '</div><button class="x" title="Untick this timeline (takes it off the board and out of the table selection)">×</button></div>' +
+      '<div class="proj" title="' + esc(d.project) + '">' + esc(d.project) + '</div><div class="dur">' + esc(d.dur) + '</div>' +
+      (row ? "" : '<div class="missingnote">Not in the current table</div>') +
+      '<details class="ndet" data-ndet' + (S.notesOpen[n.key] ? " open" : "") + '><summary data-nsum>' + nsumText(n.key) + '</summary><textarea class="notes" placeholder="Notes" title="Notes (also shown in the Timelines table)">' + esc(S.notes[n.key] || "") + '</textarea></details>' +
+      '<div class="foot"><span class="start" data-start></span><span class="start" data-run></span></div>' +
+      '<div class="port in"></div><div class="port out"></div>';
+  }
+  if (n.type === "slot") {
+    return '<div class="grip" title="Drag to move">⋮</div><div class="body"><div class="row1"><input class="label" value="' + esc(n.label) + '" title="Rename"><button class="x" title="Delete this note">×</button></div>' +
+      '<input class="sdur" value="' + esc(mmss(n.dur)) + '" title="Duration as MM:SS, e.g. 2:00 or 0:30"></div><div class="port in"></div><div class="port out"></div>';
+  }
+  return '<div class="grip" title="Drag to move">⋮⋮⋮</div><div class="hdr"><input class="pname" value="' + esc(n.label) + '" placeholder="Programme name"><button class="x" title="Delete this programme">×</button></div>' +
+    '<div class="total">Total duration<b data-total>00:00:00:00</b></div><div class="human" data-human></div>' +
+    '<details data-det' + (n.open ? " open" : "") + '><summary data-sum>Running order</summary><ol data-order></ol><button class="btn copybtn">Copy running order</button></details><div class="port in"></div>';
+}
+function styleNode(el, n) {
+  el.style.left = n.x + "px"; el.style.top = n.y + "px";
+  if (n.type === "tl") el.style.width = S.propWidth ? nodeW(n) + "px" : "";
+  if (n.type === "tl") {
+    const d = rowBy[n.key] || n.snap || { project: "" }, h = hueOf(d.project);
+    el.style.background = "hsl(" + h + ",75%,90%)"; el.style.borderTopColor = "hsl(" + h + ",60%,50%)";
+  } else if (n.type === "slot") {
+    const s = SLOT_DEFAULTS[n.kind] || SLOT_DEFAULTS.custom;
+    el.style.background = s.bg; el.style.borderLeftColor = s.color;
+  }
+}
+function refreshSel() { Object.keys(nodeEls).forEach(id => nodeEls[id].classList.toggle("sel", sel.has(id))); }
+function renderBoard() {
+  indexRows(); updateMaxDur(); $("#propW").checked = !!S.propWidth;
+  Object.keys(nodeEls).forEach(id => { nodeEls[id].remove(); delete nodeEls[id]; });
+  S.nodes.filter(isShown).forEach(n => {
+    const el = document.createElement("div");
+    el.className = "node " + n.type + (n.type === "tl" && !rowBy[n.key] ? " missing" : "") + (isHid(n) ? " ishidden" : "") + (sel.has(n.id) ? " sel" : "");
+    el.dataset.id = n.id; el.innerHTML = nodeHtml(n); styleNode(el, n);
+    canvas.appendChild(el); nodeEls[n.id] = el;
+  });
+  sizeCanvas(); renderWires(); refreshCalcs(); updateHiddenCount();
+}
+function updateHiddenCount() {
+  const n = Object.keys(S.boardHidden).filter(k => S.ticked[k]).length;
+  
+}
+function sizeCanvas() {
+  let mx = 1400, my = 800;
+  S.nodes.filter(isShown).forEach(n => { mx = Math.max(mx, n.x + nodeW(n) + 400); my = Math.max(my, n.y + NODE_H[n.type] + 400); });
+  canvas.style.width = mx + "px"; canvas.style.height = my + "px";
+  svg.setAttribute("width", mx); svg.setAttribute("height", my);
+  wrap.style.width = Math.round(mx * zoom()) + "px"; wrap.style.height = Math.round(my * zoom()) + "px";
+}
+function outPt(n) { return { x: n.x + nodeW(n), y: n.y + PORT_Y[n.type] }; }
+function inPt(n) { return { x: n.x, y: n.y + PORT_Y[n.type] }; }
+function curve(a, b) {
+  const dx = Math.max(50, Math.abs(b.x - a.x) / 2);
+  return "M" + a.x + "," + a.y + " C" + (a.x + dx) + "," + a.y + " " + (b.x - dx) + "," + b.y + " " + b.x + "," + b.y;
+}
+function renderWires() {
+  let h = '<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#475569"/></marker></defs>';
+  S.wires.forEach((w, i) => {
+    const a = byId(w.from), b = byId(w.to); if (!a || !b) return;
+    const p = outPt(a), q = inPt(b);
+    h += '<path class="wire" d="' + curve(p, q) + '" marker-end="url(#arr)"/>';
+    h += '<g class="wirex" data-i="' + i + '"><title>Cut this wire</title><circle cx="' + (p.x + q.x) / 2 + '" cy="' + (p.y + q.y) / 2 + '" r="9"/><text x="' + (p.x + q.x) / 2 + '" y="' + (p.y + q.y) / 2 + '">×</text></g>';
+  });
+  svg.innerHTML = h;
+}
+svg.addEventListener("click", e => {
+  const g = e.target.closest(".wirex"); if (!g) return;
+  S.wires.splice(parseInt(g.dataset.i, 10), 1);
+  renderWires(); refreshCalcs(); save();
+});
+
+function refreshCalcs() {
+  const c = computeChains(S, rowBy);
+  S.nodes.forEach(n => {
+    const el = nodeEls[n.id]; if (!el) return;
+    const i = c.info[n.id], txt = i && i.inChain ? "Starts at " + framesToTc(i.start, S.fps) : "";
+    const st = el.querySelector("[data-start]"), rn = el.querySelector("[data-run]");
+    if (st) { st.textContent = i && i.inChain ? "In    " + framesToTc(i.start, S.fps) : ""; st.title = txt; }
+    if (rn) rn.textContent = i && i.inChain ? "Total " + framesToTc(i.start + nodeFrames(n, S, rowBy), S.fps) : "";
+    if (n.type === "slot") el.title = txt;
+    if (n.type === "prog") {
+      const p = c.progs[n.id] || { items: [], total: 0 };
+      el.querySelector("[data-total]").textContent = framesToTc(p.total, S.fps);
+      el.querySelector("[data-human]").textContent = p.items.length ? p.items.length + " item" + (p.items.length > 1 ? "s" : "") + "  ·  about " + humanDur(p.total, S.fps) : "Join notes to this one";
+      el.querySelector("[data-sum]").textContent = "Running order (" + p.items.length + ")";
+      let t = 0;
+      el.querySelector("[data-order]").innerHTML = p.items.map(it => {
+        const fr = nodeFrames(it, S, rowBy), nm = it.type === "tl" ? ((rowBy[it.key] || it.snap || {}).name || "?") : it.label;
+        const li = '<li><span class="t">' + framesToTc(t, S.fps) + '</span><span class="n">' + esc(nm) + '</span><span class="d">' + framesToTc(fr, S.fps) + '</span></li>';
+        t += fr; return li;
+      }).join("");
+    }
+  });
+}
+function runningOrderText(n) {
+  const c = computeChains(S, rowBy), p = c.progs[n.id] || { items: [], total: 0 };
+  let t = 0;
+  const lines = [(n.label || "Programme") + "  -  total " + framesToTc(p.total, S.fps) + "  (" + Math.round(S.fps) + " fps)", ""];
+  p.items.forEach(it => {
+    const fr = nodeFrames(it, S, rowBy), r = rowBy[it.key] || it.snap || {};
+    const nm = it.type === "tl" ? ((r.name || "?") + "  [" + (r.project || "") + "]") : it.label;
+    lines.push(framesToTc(t, S.fps) + "  " + framesToTc(fr, S.fps) + "  " + nm); t += fr;
+  });
+  return lines.join("\n");
+}
+function copyText(txt) {
+  const fallback = () => {
+    const ta = document.createElement("textarea"); ta.value = txt; ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta); ta.select();
+    let ok = false; try { ok = document.execCommand("copy"); } catch (e) {}
+    ta.remove(); toast(ok ? "Running order copied." : "Copy was blocked by the browser.");
+  };
+  if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(txt).then(() => toast("Running order copied."), fallback);
+  else fallback();
+}
+
+/* ---- notes: one text per timeline, shown on the note and in the table ---- */
+function setNote(key, val, from) {
+  if (val) S.notes[key] = val; else delete S.notes[key];
+  const sm = nodeEls["t:" + key] && nodeEls["t:" + key].querySelector("[data-nsum]"); if (sm) sm.textContent = nsumText(key);
+  if (from !== "table") {
+    const ta = $$("#tbody textarea.notes").find(t => t.closest("tr").dataset.key === key);
+    if (ta && ta !== document.activeElement) ta.value = val;
+  }
+  if (from !== "board") {
+    const el = nodeEls["t:" + key], ta = el && el.querySelector("textarea.notes");
+    if (ta && ta !== document.activeElement) ta.value = val;
+  }
+  save();
+}
+
+/* ---- adding / removing notes ---- */
+function addSlot(kind) {
+  const d = SLOT_DEFAULTS[kind], p = freeSpot(NODE_W.slot, NODE_H.slot, 1110, 30, 2, 140, 72);
+  S.nodes.push({ id: "n" + S.nextId++, type: "slot", kind, label: d.label, dur: d.dur, x: p.x, y: p.y });
+  renderBoard(); save();
+}
+function addProg() {
+  const p = freeSpot(NODE_W.prog, 260, 820, 30, 1, 260, 280);
+  S.nodes.push({ id: "n" + S.nextId++, type: "prog", label: "", open: false, x: p.x, y: p.y });
+  renderBoard(); save();
+}
+$("#addProg").addEventListener("click", addProg);
+$$("[data-slot]").forEach(b => b.addEventListener("click", () => addSlot(b.dataset.slot)));
+
+canvas.addEventListener("click", e => {
+  const el = e.target.closest(".node"); if (!el) return;
+  const n = byId(el.dataset.id); if (!n) return;
+  if (e.target.classList.contains("x")) {
+    if (n.type === "tl") toggleTick(n.key);
+    else {
+      if (n.type === "prog" && !confirm("Delete this programme note? Its wires will be removed too.")) return;
+      S.nodes = S.nodes.filter(x => x.id !== n.id);
+      S.wires = S.wires.filter(w => w.from !== n.id && w.to !== n.id);
+      sel.delete(n.id); renderBoard(); save();
+    }
+  } else if (e.target.classList.contains("copybtn")) copyText(runningOrderText(n));
+});
+canvas.addEventListener("input", e => {
+  const el = e.target.closest(".node"); if (!el) return;
+  const n = byId(el.dataset.id); if (!n) return;
+  if (e.target.classList.contains("notes")) setNote(n.key, e.target.value, "board");
+  else if (e.target.classList.contains("label") || e.target.classList.contains("pname")) { n.label = e.target.value; save(); if (n.type === "slot") refreshCalcs(); }
+});
+canvas.addEventListener("change", e => {
+  if (!e.target.classList.contains("sdur")) return;
+  const el = e.target.closest(".node"), n = byId(el.dataset.id);
+  const fr = tcToFrames(e.target.value, S.fps);
+  if (fr == null) { toast("That is not a duration. Try 2:00 (minutes:seconds)."); e.target.value = mmss(n.dur); return; }
+  n.dur = framesToTc(fr, S.fps); e.target.value = mmss(n.dur); refreshCalcs(); save();
+});
+canvas.addEventListener("toggle", e => {                       // remember whether the running-order dropdown is open
+  const el = e.target.closest && e.target.closest(".node"); if (!el) return;
+  const n = byId(el.dataset.id); if (!n) return;
+  if (n.type === "tl") { if (e.target.open) S.notesOpen[n.key] = true; else delete S.notesOpen[n.key]; } else n.open = e.target.open;
+  save();
+}, true);
+
+/* ---- selecting, dragging notes (one or many) and drawing wires ---- */
+let drag = null, wiring = null, marq = null;
+function cpt(e) { const r = canvas.getBoundingClientRect(), z = zoom(); return { x: (e.clientX - r.left) / z, y: (e.clientY - r.top) / z }; }
+const modKey = e => e.shiftKey || e.ctrlKey || e.metaKey;
+board.addEventListener("pointerdown", e => {
+  if (e.button !== 0) return;
+  const br = board.getBoundingClientRect();
+  if (e.clientX > br.left + board.clientWidth || e.clientY > br.top + board.clientHeight) return;   // that was a scrollbar
+  if (e.target.closest(".wirex")) return;                      // let the wire-cut button receive its click
+  const out = e.target.closest(".port.out"), el = e.target.closest(".node");
+  if (out && el && !el.classList.contains("ishidden")) {
+    e.preventDefault(); board.setPointerCapture(e.pointerId);
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path"); path.setAttribute("class", "wire temp"); svg.appendChild(path);
+    wiring = { from: byId(el.dataset.id), path };
+    return;
+  }
+  if (el) {
+    if (e.target.closest("input,button,textarea,select,summary,details,.port")) return;
+    const n = byId(el.dataset.id);
+    if (modKey(e)) { if (sel.has(n.id)) sel.delete(n.id); else sel.add(n.id); refreshSel(); return; }
+    let collapse = false;
+    if (!sel.has(n.id)) { sel.clear(); sel.add(n.id); } else if (sel.size > 1) collapse = true;
+    refreshSel();
+    drag = { items: Array.from(sel).map(id => { const m = byId(id); return { n: m, el: nodeEls[id], x0: m.x, y0: m.y }; }).filter(i => i.el), p0: cpt(e), moved: false, collapse, id: n.id };
+    board.setPointerCapture(e.pointerId);
+    return;
+  }
+  if (!modKey(e)) { sel.clear(); refreshSel(); }                  // empty space: start a selection box
+  const m = document.createElement("div"); m.className = "marquee"; canvas.appendChild(m);
+  marq = { p0: cpt(e), base: new Set(sel), el: m };
+  board.setPointerCapture(e.pointerId);
+});
+board.addEventListener("pointermove", e => {
+  if (drag) {
+    const p = cpt(e);
+    let dx = p.x - drag.p0.x, dy = p.y - drag.p0.y;
+    if (!drag.moved && Math.abs(dx) + Math.abs(dy) < 3) return;
+    drag.moved = true;
+    const minX = Math.min.apply(null, drag.items.map(i => i.x0)), minY = Math.min.apply(null, drag.items.map(i => i.y0));
+    dx = Math.round(Math.max(dx, -minX)); dy = Math.round(Math.max(dy, -minY));
+    drag.items.forEach(i => { i.n.x = i.x0 + dx; i.n.y = i.y0 + dy; i.el.style.left = i.n.x + "px"; i.el.style.top = i.n.y + "px"; });
+    renderWires();
+  } else if (wiring) {
+    wiring.path.setAttribute("d", curve(outPt(wiring.from), cpt(e)));
+    $$(".port.in.hot").forEach(x => x.classList.remove("hot"));
+    const t = document.elementFromPoint(e.clientX, e.clientY), te = t && t.closest(".node");
+    if (te && te.dataset.id !== wiring.from.id) { const pi = te.querySelector(".port.in"); if (pi) pi.classList.add("hot"); }
+  } else if (marq) {
+    const p = cpt(e), x = Math.min(p.x, marq.p0.x), y = Math.min(p.y, marq.p0.y), w = Math.abs(p.x - marq.p0.x), h = Math.abs(p.y - marq.p0.y);
+    marq.el.style.left = x + "px"; marq.el.style.top = y + "px"; marq.el.style.width = w + "px"; marq.el.style.height = h + "px";
+    sel.clear(); marq.base.forEach(id => sel.add(id));
+    S.nodes.filter(isShown).forEach(n => {
+      const el = nodeEls[n.id], nh = el ? el.offsetHeight : NODE_H[n.type];
+      if (n.x < x + w && n.x + nodeW(n) > x && n.y < y + h && n.y + nh > y) sel.add(n.id);
+    });
+    refreshSel();
+  }
+});
+function endPointer(e) {
+  if (drag) {
+    if (!drag.moved && drag.collapse) { sel.clear(); sel.add(drag.id); refreshSel(); }
+    drag = null; sizeCanvas(); save();
+  }
+  if (wiring) {
+    const t = document.elementFromPoint(e.clientX, e.clientY), te = t && t.closest(".node");
+    wiring.path.remove();
+    $$(".port.in.hot").forEach(x => x.classList.remove("hot"));
+    if (te && te.dataset.id !== wiring.from.id && te.querySelector(".port.in")) connect(wiring.from.id, te.dataset.id);
+    wiring = null;
+  }
+  if (marq) { marq.el.remove(); marq = null; }
+}
+board.addEventListener("pointerup", endPointer);
+board.addEventListener("pointercancel", endPointer);
+function connect(from, to) {
+  const a = byId(from), b = byId(to);
+  if (!a || !b) return;
+  if (isHid(a) || isHid(b)) { toast("Unhide that note before joining it."); return; }
+  if (wouldLoop(S, from, to)) { toast("That would make a loop."); return; }
+  S.wires = S.wires.filter(w => w.from !== from && w.to !== to);   // one wire out of a note, one into a note
+  S.wires.push({ from, to });
+  renderWires(); refreshCalcs(); save();
+}
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && !e.target.closest("input,textarea") && sel.size) { sel.clear(); refreshSel(); }
+});
+
+/* ---- zoom ---- */
+function applyZoom() {
+  canvas.style.transform = "scale(" + zoom() + ")";
+  $("#zoomPct").textContent = Math.round(zoom() * 100) + "%";
+  sizeCanvas();
+}
+function setZoom(z, home) {
+  z = Math.min(2, Math.max(0.3, Math.round(z * 100) / 100));
+  const old = zoom(), cx = (board.scrollLeft + board.clientWidth / 2) / old, cy = (board.scrollTop + board.clientHeight / 2) / old;
+  S.zoom = z; applyZoom();
+  if (home) { board.scrollLeft = 0; board.scrollTop = 0; }
+  else { board.scrollLeft = cx * z - board.clientWidth / 2; board.scrollTop = cy * z - board.clientHeight / 2; }
+  save();
+}
+// Turning width-by-duration on makes notes wider, so nudge notes to the right where they would now overlap.
+function resolveOverlaps() {
+  const live = S.nodes.filter(isShown).sort((a, b) => a.y - b.y || a.x - b.x);
+  const hit = (a, b) => a.x < b.x + nodeW(b) + 10 && a.x + nodeW(a) + 10 > b.x && a.y < b.y + NODE_H[b.type] + 4 && a.y + NODE_H[a.type] + 4 > b.y;
+  for (let pass = 0; pass < 30; pass++) {
+    let moved = false;
+    live.forEach(a => { if (a.type !== "tl") return;
+      live.forEach(b => { if (b !== a && b.x <= a.x + 1 && b.y <= a.y + NODE_H[a.type] && hit(a, b) && b.x + nodeW(b) + 10 > a.x && b.type === "tl") { a.x = b.x + nodeW(b) + 12; moved = true; } });
+    });
+    if (!moved) break;
+  }
+}
+$("#propW").addEventListener("change", e => { S.propWidth = e.target.checked; if (S.propWidth) resolveOverlaps(); renderBoard(); save(); });
+$("#zoomIn").addEventListener("click", () => setZoom(zoom() + 0.1));
+$("#zoomOut").addEventListener("click", () => setZoom(zoom() - 0.1));
+$("#zoomReset").addEventListener("click", () => setZoom(1, true));
+board.addEventListener("wheel", e => { if (e.ctrlKey) { e.preventDefault(); setZoom(zoom() + (e.deltaY < 0 ? 0.1 : -0.1)); } }, { passive: false });
+
+/* ================================================================
+/* ================================================================
+   TABS, FRAME RATE, BACKUP
+   ================================================================ */
+function showTab(which) {
+  $("#secT").classList.toggle("on", which === "T"); $("#secB").classList.toggle("on", which === "B");
+  $("#tabT").classList.toggle("on", which === "T"); $("#tabB").classList.toggle("on", which === "B");
+  if (which === "B") renderBoard();
+}
+$("#tabT").addEventListener("click", () => showTab("T"));
+$("#tabB").addEventListener("click", () => showTab("B"));
+
+$("#fps").addEventListener("change", e => {
+  const v = parseFloat(e.target.value);
+  if (!(v >= 1 && v <= 120)) { e.target.value = S.fps; return; }
+  S.fps = v;
+  S.nodes.filter(n => n.type === "slot").forEach(n => { const f = tcToFrames(n.dur, v); if (f != null) n.dur = framesToTc(f, v); });
+  renderTable(); renderBoard(); save();
+});
+
+$("#btnExport").addEventListener("click", () => {
+  const blob = new Blob([JSON.stringify(S, null, 1)], { type: "application/json" });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
+  a.download = "programme-planner-backup.json"; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+});
+$("#btnImport").addEventListener("click", () => $("#fileJson").click());
+$("#fileJson").addEventListener("change", e => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  const rd = new FileReader();
+  rd.onload = () => {
+    try {
+      const s = JSON.parse(String(rd.result));
+      if (!s || !Array.isArray(s.rows) || !Array.isArray(s.nodes)) throw new Error("That does not look like a Programme Planner backup.");
+      S = fixState(s);
+      initAll(); save(); toast("Backup loaded.");
+    } catch (err) { toast(err.message); }
+  };
+  rd.readAsText(f);
+});
+$("#btnReset").addEventListener("click", () => {
+  if (!confirm("Reset everything? This clears all ticks, hidden rows and the board, and restores the built-in table.")) return;
+  S = freshState(); initAll(); save();
+});
+
+function initAll() {
+  indexRows(); $("#fps").value = S.fps; fillProjects(); syncNodes(); applyZoom(); renderTable(); renderBoard();
+}
+initAll();
+</script>
+</body>
+</html>
